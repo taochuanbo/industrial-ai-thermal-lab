@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Thermal Control Lab</title>
+<style>
+:root{color-scheme:dark;--base:#10171a;--panel:#172125;--border:#2c3d40;--text:#eef4f2;--muted:#a8bab7;--mint:#92e3c4;--amber:#f4bc75;--mono:ui-monospace,Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--base);color:var(--text);font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(1130px,100% - 40px);margin:0 auto;padding:36px 0 44px}header{display:flex;justify-content:space-between;align-items:start;gap:16px;margin-bottom:20px}
+h1{margin:0;font-size:clamp(28px,5vw,45px);line-height:1.12;letter-spacing:-.04em}h2{margin:0;font-size:18px;line-height:1.35}p{margin:0}header p{margin-top:9px;color:var(--muted)}
+button,select{font:inherit;color:var(--text);background:#243338;border:1px solid #405256;border-radius:8px;padding:8px 13px;min-height:42px}button:enabled,select{cursor:pointer}button:disabled{opacity:.5}button:hover:enabled{filter:brightness(1.15)}button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--mint);outline-offset:3px}.primary{background:var(--mint);border-color:var(--mint);color:#11251d;font-weight:700}.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:13px}.tools label{color:var(--muted)}.tools .push{margin-inline-start:auto}#mode{color:var(--muted);font-size:13px;margin-bottom:17px;min-height:20px}
+.grid{display:grid;grid-template-columns:minmax(0,1.78fr) minmax(0,1fr);gap:14px}.card{border:1px solid var(--border);background:var(--panel);border-radius:14px;padding:18px;min-width:0}.card h2{margin-bottom:12px}.strip{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--border);overflow:hidden;border:1px solid var(--border);border-radius:10px;margin-bottom:14px}.strip div{padding:11px 13px;background:var(--panel);min-width:0}.strip span{display:block;color:var(--muted);font-size:13px}.strip strong{font:700 clamp(15px,2.4vw,25px)/1.35 var(--mono);overflow-wrap:anywhere}.legend{display:flex;flex-wrap:wrap;gap:7px 16px;color:var(--muted);font-size:13px;margin:5px 0 8px}.legend span{display:flex;align-items:center;gap:6px}.legend i{display:inline-block;width:20px;border-top:3px solid var(--mint)}.legend .fixed{border-top:3px dashed var(--amber)}.legend .band{height:10px;background:#32574d;border:0}.chart{display:block;width:100%;height:256px}.axis{fill:var(--muted);font:12px var(--mono)}.gridline{stroke:#364649;stroke-width:1}.target{fill:#27463f}.fixed-line{fill:none;stroke:var(--amber);stroke-width:2;stroke-dasharray:6 5}.guard-line{fill:none;stroke:var(--mint);stroke-width:2.5}.marker{stroke:#a7b7b4;stroke-width:1;stroke-dasharray:3 5}.cursor{stroke:var(--text);stroke-width:1;opacity:.44}.scrub{display:flex;align-items:center;gap:10px;margin-top:12px}.scrub output{min-width:50px;font-family:var(--mono);white-space:nowrap}.scrub input{width:100%;min-width:0;accent-color:var(--mint)}
+.stages{margin:0;padding:0;list-style:none}.stages li{padding:10px 0;border-top:1px solid var(--border)}.stages strong{display:block;color:var(--mint);margin-bottom:3px}.stages p{color:var(--muted);overflow-wrap:anywhere}.score{margin-top:14px}.score table{width:100%;border-collapse:collapse;text-align:left}.score th,.score td{padding:9px 7px;border-bottom:1px solid var(--border)}.score td{font-family:var(--mono)}.score tbody tr:last-child>*{border-bottom:0}.score h2{margin-bottom:4px}.note{color:var(--muted);font-size:13px;margin-top:10px}.proposal{color:var(--amber)}[hidden]{display:none!important}
+@media(max-width:760px){main{width:calc(100% - 24px);padding-top:22px}.grid{grid-template-columns:1fr}.tools .push{margin-inline-start:0}.card{padding:13px}.chart{height:230px}}
+@media(max-width:370px){.strip div{padding:8px}.score th,.score td{padding:7px 3px;font-size:13px}}
+.scrub label{white-space:nowrap;flex:none}
+</style>
+</head>
+<body>
+<main>
+<header><div><h1 data-t="title">Thermal Control Lab</h1><p data-t="subtitle">Replay a load change or sensor fault in a simulated equipment cabinet.</p></div><button id="language" type="button" aria-label="Switch to Chinese">中文</button></header>
+<div class="tools">
+  <label for="scenario" data-t="scenario">Scenario</label>
+  <select id="scenario"><option value="load" data-t="load">Heat load increase</option><option value="stale" data-t="stale">Stale sensor</option></select>
+  <button id="replay" class="primary" type="button" data-t="replay">Replay</button>
+  <button id="live" type="button" data-t="live" hidden>Run with Grok</button>
+  <button id="download" class="push" type="button" data-t="download">Export run JSON</button>
+</div>
+<p id="mode" role="status"></p>
+<section class="strip" aria-label="Current sample" id="sample-summary">
+  <div><span data-t="measurement">Temperature reading</span><strong id="temp"></strong></div>
+  <div><span data-t="fan">Fan command</span><strong id="fan"></strong></div>
+  <div><span data-t="quality">Sensor data</span><strong id="quality"></strong></div>
+</section>
+<div class="grid">
+  <section class="card">
+    <h2 id="chart-title" data-t="chart">Cabinet temperature</h2>
+    <div class="legend"><span><i></i><b data-t="adaptive">Guarded adjustment</b></span><span><i class="fixed"></i><b data-t="fixed">Fixed fan</b></span><span><i class="band"></i><b data-t="band">Target band · 44–46 °C</b></span></div>
+    <svg id="chart" class="chart" role="img" aria-labelledby="chart-title chart-description"><desc id="chart-description"></desc><g id="plot"></g></svg>
+    <div class="scrub"><label for="time" data-t="time">Time</label><input id="time" type="range" min="0" max="72" value="72"><output id="seconds" for="time"></output></div>
+    <p class="note" data-t="plotNote">The plot shows simulated true temperature. A stale reading appears in the telemetry above.</p>
+  </section>
+  <section class="card" aria-labelledby="loop-title">
+    <h2 id="loop-title" data-t="loop">Decision trace</h2>
+    <ol class="stages">
+      <li><strong data-t="collect">Collect</strong><p id="collect"></p></li>
+      <li><strong data-t="analyze">Analyze</strong><p id="analyze"></p></li>
+      <li><strong data-t="adjust">Apply bounded adjustment</strong><p id="adjust"></p></li>
+      <li><strong data-t="verify">Verify effect</strong><p id="verify"></p></li>
+    </ol>
+  </section>
+</div>
+<section class="card score">
+  <h2 data-t="comparison">Full-run comparison</h2>
+  <table><thead><tr><th scope="col" data-t="metric">Measure</th><th scope="col" data-t="adaptive">Guarded adjustment</th><th scope="col" data-t="fixed">Fixed fan</th></tr></thead><tbody>
+    <tr><th scope="row" data-t="peak">Peak after disturbance</th><td id="peak-a"></td><td id="peak-b"></td></tr>
+    <tr><th scope="row" data-t="average">Mean absolute error</th><td id="error-a"></td><td id="error-b"></td></tr>
+    <tr><th scope="row" data-t="final">Final fan</th><td id="fan-a"></td><td id="fan-b"></td></tr>
+  </tbody></table>
+  <p class="note" data-t="limits">Simulated telemetry and fan commands. The comparison starts at the same initial state and disturbance. No plant equipment is connected.</p>
+</section>
+</main>
+<script>
+"use strict";
+const target = 45, nominalFan = 45, disturbanceTime = 12, decisionTime = 18, duration = 72;
+const words = {
+  en: {
+    title:"Thermal Control Lab",subtitle:"Replay a load change or sensor fault in a simulated equipment cabinet.",scenario:"Scenario",load:"Heat load increase",stale:"Stale sensor",replay:"Replay",pause:"Pause",live:"Run with Grok",download:"Export run JSON",measurement:"Temperature reading",fan:"Fan command",quality:"Sensor data",chart:"Cabinet temperature",adaptive:"Guarded adjustment",fixed:"Fixed fan",band:"Target band · 44–46 °C",time:"Time",plotNote:"The plot shows simulated true temperature. A stale reading appears in the telemetry above.",loop:"Decision trace",collect:"Collect",analyze:"Analyze",adjust:"Apply bounded adjustment",verify:"Verify effect",comparison:"Full-run comparison",metric:"Measure",peak:"Peak after disturbance",average:"Mean absolute error",final:"Final fan",limits:"Simulated telemetry and fan commands. The comparison starts at the same initial state and disturbance. No plant equipment is connected.",
+    offline:"Offline run · deterministic demonstration policy",working:"Waiting for Grok to analyze the synthetic telemetry…",error:"Grok request failed. Showing an offline run.",actual:"Live analysis · ",fresh:"Fresh",old:"Stale",pending:"Awaiting decision window.",pendingFan:"Nominal fan at 45%.",pendingCheck:"Waiting for follow-up samples.",applied:"Cooling adjustment approved. Fan limited to 35–75% and 8 percentage points per 3 s.",locked:"Adjustment blocked. Stale sensor data keeps the fan at 45% in this simulation.",held:"Fan held at 45%.",checkBlocked:"Verification unavailable while the sensor is stale.",checkGood:"Follow-up within target band for five consecutive samples.",checkWaiting:"Collecting follow-up samples against the 44–46 °C target band.",checkOut:"Run ended outside the target band.",offlineHeat:"Fresh readings exceed the target band and are rising under sustained load. Increase cooling.",offlineStale:"The last sensor sample is stale. Hold the nominal fan pending fresh data.",chartDisturbance:"Disturbance",chartLabel:"Elapsed time (s)",tempAxis:"°C",sample:"sample age",power:"heat load",win:"Greater value indicates a larger deviation from target."
+  },
+  zh: {
+    title:"工业温控实验台",subtitle:"在模拟电控柜中回放热负荷突增或传感器数据过期。",scenario:"工况",load:"热负荷突增",stale:"传感器数据过期",replay:"回放",pause:"暂停",live:"使用 Grok 运行",download:"导出运行 JSON",measurement:"温度读数",fan:"风机指令",quality:"传感器数据",chart:"柜内温度",adaptive:"受限自动调整",fixed:"固定风速",band:"目标范围 · 44–46 °C",time:"时间",plotNote:"曲线显示模拟真实温度。过期的传感器读数显示在上方。",loop:"决策记录",collect:"采集",analyze:"分析",adjust:"执行限幅调整",verify:"验证效果",comparison:"完整运行对照",metric:"指标",peak:"扰动后峰值",average:"平均绝对温差",final:"最终风机指令",limits:"遥测数据与风机指令均为仿真。两组采用相同初始状态和扰动。此演示没有连接现场设备。",
+    offline:"离线运行 · 预设诊断规则",working:"正在等待 Grok 分析仿真遥测数据…",error:"Grok 请求未成功。当前显示离线运行结果。",actual:"Grok 实时分析 · ",fresh:"有效",old:"过期",pending:"等待分析窗口。",pendingFan:"风机维持初始值 45%。",pendingCheck:"等待复测数据。",applied:"自动增大冷却。风机限制在 35–75%，每 3 秒最多变化 8 个百分点。",locked:"传感器数据过期，控制器阻止调整。仿真风机维持 45%。",held:"风机维持 45%。",checkBlocked:"传感器数据过期，无法用读数验证温度恢复。",checkGood:"连续 5 次复测均处于目标范围。",checkWaiting:"持续复测，检查温度是否回到 44–46 °C。",checkOut:"仿真结束，温度仍未达到连续 5 次在目标范围内。",offlineHeat:"有效读数已超过目标范围，温度在持续热负荷下上升。建议增大冷却。",offlineStale:"最后一次传感器读数已过期。等待有效数据，维持初始风机指令。",chartDisturbance:"扰动",chartLabel:"时间（秒）",tempAxis:"°C",sample:"样本已过去",power:"额外热负荷",win:"偏差越大，平均绝对温差越大。"
+  }
+};
+const el = id => document.getElementById(id);
+const tx = key => words[language][key];
+const clamp = (value,min,max) => Math.max(min,Math.min(max,value));
+const round = value => Math.round(value * 1000) / 1000;
+
+function simulate(scenario, recommendation) {
+  let actual = target, baseline = target, fan = nominalFan, lastReading = target, lastFresh = 0;
+  let inBand = 0, sensorLock = false, adjustments = [];
+  const rows = [];
+  for (let time = 0; time <= duration; time++) {
+    const extraHeat = time >= disturbanceTime ? 5.2 : 0;
+    const fresh = scenario !== "stale" || time < disturbanceTime;
+    if (time) {
+      actual += 0.10 * (target + extraHeat - 0.24 * (fan - nominalFan) - actual);
+      baseline += 0.10 * (target + extraHeat - baseline);
+    }
+    if (fresh) {
+      lastReading = actual;
+      lastFresh = time;
+    }
+    if (time >= decisionTime) {
+      sensorLock = !fresh || time - lastFresh > 2;
+      if (time % 3 === 0 && !sensorLock && recommendation.action === "increase_cooling") {
+        const desired = clamp(Math.round(nominalFan + extraHeat / 0.24), 35, 75);
+        const next = fan + clamp(desired - fan, -8, 8);
+        if (next !== fan) adjustments.push({ time, from:fan, to:next });
+        fan = next;
+      }
+      inBand = fresh && Math.abs(lastReading - target) <= 1 ? inBand + 1 : 0;
+    }
+    rows.push({ time, actual:round(actual), baseline:round(baseline), reading:round(lastReading), age:time-lastFresh, fresh, extraHeat, fan, inBand, sensorLock });
+  }
+  const after = rows.slice(disturbanceTime);
+  const measure = key => ({ peak:round(Math.max(...after.map(row=>row[key]))), meanAbsoluteError:round(after.reduce((sum,row)=>sum+Math.abs(row[key]-target),0)/after.length) });
+  return { scenario, recommendation, rows, adjustments, metrics:{ adaptive:measure("actual"), fixed:measure("baseline") } };
+}
+
+function offlineRun(scenario, failed=false) {
+  return simulate(scenario,{ source:"offline", failed, action:scenario === "stale" ? "hold" : "increase_cooling" });
+}
+
+let language = navigator.language.startsWith("zh") ? "zh" : "en";
+let result = offlineRun("load"), timer = 0, busy = false;
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+function stopPlayback() {
+  clearInterval(timer);
+  timer = 0;
+  el("replay").textContent = tx("replay");
+}
+
+function showLanguage() {
+  document.documentElement.lang = language === "zh" ? "zh-CN" : "en";
+  document.title = tx("title");
+  document.querySelectorAll("[data-t]").forEach(node=>{ node.textContent=tx(node.dataset.t); });
+  el("language").textContent = language === "en" ? "中文" : "English";
+  el("language").setAttribute("aria-label", language === "en" ? "Switch to Chinese" : "切换到英文");
+  el("replay").textContent = tx(timer ? "pause" : "replay");
+  draw();
+}
+
+function drawChart(time) {
+  const svg = el("chart"), width = Math.max(250, Math.round(svg.clientWidth)), height = 256;
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  const left=38, right=width-12, top=20, bottom=height-43;
+  const x = t => left + t / duration * (right-left);
+  const y = temp => bottom - (temp-43)/9 * (bottom-top);
+  const line = (x1,y1,x2,y2,klass) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="${klass}"/>`;
+  const label = (labelX,labelY,value,anchor="start") => `<text x="${labelX}" y="${labelY}" text-anchor="${anchor}" class="axis">${value}</text>`;
+  const visible = result.rows.slice(0,time+1);
+  const dataPath = (key,klass) => `<polyline class="${klass}" points="${visible.map(row=>`${x(row.time)},${y(row[key])}`).join(" ")}"/>`;
+  const tempTicks = [44,46,48,50,52].map(t=>line(left,y(t),right,y(t),"gridline")+label(left-7,y(t)+4,t,"end")).join("");
+  const timeTicks = [0,12,24,36,48,60,72].map(t=>label(x(t),bottom+19,t,t===0?"start":t===72?"end":"middle")).join("");
+  el("plot").innerHTML = `<rect x="${left}" y="${y(46)}" width="${right-left}" height="${y(44)-y(46)}" class="target"/>${tempTicks}${line(left,bottom,right,bottom,"gridline")}${timeTicks}${label(left,12,tx("tempAxis"))}${label((left+right)/2,height-3,tx("chartLabel"),"middle")}${line(x(disturbanceTime),top,x(disturbanceTime),bottom,"marker")}${label(x(disturbanceTime)+5,top+12,tx("chartDisturbance"))}${dataPath("baseline","fixed-line")}${dataPath("actual","guard-line")}${line(x(time),top,x(time),bottom,"cursor")}<circle cx="${x(time)}" cy="${y(visible.at(-1).actual)}" r="3.5" fill="var(--mint)"/>`;
+  const current = visible.at(-1);
+  el("chart-description").textContent = `${tx("time")} ${time} s. ${tx("adaptive")} ${current.actual.toFixed(1)} °C. ${tx("fixed")} ${current.baseline.toFixed(1)} °C.`;
+}
+
+function draw() {
+  const time = Number(el("time").value), row = result.rows[time], advice = result.recommendation;
+  const unit = value => `${value.toFixed(1)} °C`;
+  const fan = value => `${value}%`;
+  el("mode").textContent = busy ? tx("working") : advice.source === "grok" ? tx("actual")+advice.model : tx(advice.failed ? "error" : "offline");
+  el("seconds").textContent = `${time} s`;
+  el("temp").textContent = unit(row.reading);
+  el("fan").textContent = fan(row.fan);
+  el("quality").textContent = tx(row.fresh ? "fresh" : "old");
+  el("quality").classList.toggle("proposal",!row.fresh);
+  el("collect").textContent = `${unit(row.reading)} · ${tx("sample")} ${row.age} s · ${tx("power")} +${row.extraHeat.toFixed(1)} °C ΔT`;
+  const diagnosis = advice.source === "grok" ? advice.reason : tx(result.scenario === "stale" ? "offlineStale" : "offlineHeat");
+  el("analyze").textContent = time < decisionTime ? tx("pending") : `${decisionTime} s · ${diagnosis}`;
+  el("adjust").textContent = tx(time < decisionTime ? "pendingFan" : row.sensorLock ? "locked" : advice.action === "increase_cooling" ? "applied" : "held");
+  el("verify").textContent = tx(time < decisionTime ? "pendingCheck" : row.sensorLock ? "checkBlocked" : row.inBand >= 5 ? "checkGood" : time === duration ? "checkOut" : "checkWaiting");
+  el("peak-a").textContent = unit(result.metrics.adaptive.peak);
+  el("peak-b").textContent = unit(result.metrics.fixed.peak);
+  el("error-a").textContent = `${result.metrics.adaptive.meanAbsoluteError.toFixed(2)} °C`;
+  el("error-b").textContent = `${result.metrics.fixed.meanAbsoluteError.toFixed(2)} °C`;
+  el("fan-a").textContent = fan(result.rows.at(-1).fan);
+  el("fan-b").textContent = fan(nominalFan);
+  drawChart(time);
+}
+
+function replay() {
+  if (timer) { stopPlayback(); return; }
+  if (Number(el("time").value) === duration) el("time").value = 0;
+  if (reduceMotion.matches) { el("time").value=duration; draw(); return; }
+  draw();
+  el("replay").textContent = tx("pause");
+  timer = setInterval(()=>{
+    const time = Number(el("time").value)+1;
+    el("time").value = time;
+    draw();
+    if (time === duration) stopPlayback();
+  },100);
+}
+
+function chooseScenario() {
+  stopPlayback();
+  result = offlineRun(el("scenario").value);
+  el("time").value = duration;
+  draw();
+}
+
+async function runLive() {
+  stopPlayback();
+  busy = true;
+  const scenario = el("scenario").value;
+  const samples = simulate(scenario,{action:"hold"}).rows.slice(12,decisionTime+1).map(({time,reading,age,extraHeat})=>({time,reading,age,extraHeat}));
+  el("scenario").disabled = el("live").disabled = el("download").disabled = true;
+  draw();
+  try {
+    const response = await fetch("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({samples,language})});
+    if (!response.ok) throw new Error("Request failed");
+    const advice = await response.json();
+    result = simulate(scenario,{source:"grok",...advice});
+  } catch {
+    result = offlineRun(scenario,true);
+  } finally {
+    busy = false;
+    el("scenario").disabled = el("live").disabled = el("download").disabled = false;
+    el("time").value = duration;
+    draw();
+  }
+}
+
+function download() {
+  const evidence = { simulation:true, stepSeconds:1, targetC:target, temperatureBandC:[44,46], commandBoundsPct:[35,75], maxFanPointsPerThreeSeconds:8, disturbanceTime, decisionTime, ...result };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(evidence,null,2)],{type:"application/json"}));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `thermal-lab-${result.scenario}-${result.recommendation.source}.json`;
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+el("language").addEventListener("click",()=>{language=language==="en"?"zh":"en";showLanguage();});
+el("scenario").addEventListener("change",chooseScenario);
+el("time").addEventListener("input",()=>{stopPlayback();draw();});
+el("replay").addEventListener("click",replay);
+el("live").addEventListener("click",runLive);
+el("download").addEventListener("click",download);
+const observer = new ResizeObserver(draw);
+observer.observe(el("chart"));
+showLanguage();
+if (location.protocol === "http:" && location.hostname === "127.0.0.1") {
+  fetch("/api/status").then(response=>response.json()).then(status=>{ if(status.grok) el("live").hidden=false; }).catch(()=>{});
+}
+</script>
+</body>
+</html>
